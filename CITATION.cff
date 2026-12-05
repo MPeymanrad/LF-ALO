@@ -1,0 +1,12 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "alo-levy: Levy-flight Ant Lion Optimizer (LF-ALO) with baselines and experiment scripts"
+version: 1.0.0
+type: software
+authors:
+  - family-names: "Peymanrad"
+    given-names: "Mohammad"
+    email: "peymanradmo@gmail.com"
+license: MIT
+repository-code: "https://github.com/MPeymanrad/ALO-research"
+url: "https://github.com/MPeymanrad/ALO-research"

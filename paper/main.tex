@@ -1,0 +1,278 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[expansion=false]{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{caption}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage[dvipsnames]{xcolor}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+\captionsetup{font=small,labelfont=bf}
+\renewcommand{\arraystretch}{1.1}
+
+\newcommand{\ant}{\mathbf{A}}
+\newcommand{\antlion}{\mathbf{L}}
+\newcommand{\elite}{\mathbf{E}}
+
+\title{Heavy-Tailed Random Walks for the Ant Lion Optimizer:\\
+An Equal-Budget Study on 23 Benchmark Functions and Centroid-Based Clustering}
+\author{Mohammad Peymanrad\\ \texttt{peymanradmo@gmail.com}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+The Ant Lion Optimizer (ALO) is a population-based metaheuristic whose search relies on bounded $\pm1$ random walks around trap centres. These walks have thin tails, which may slow progress in the early, exploratory phase of the search. We study LF-ALO, a variant in which the walk increments are drawn from a Lévy-stable distribution (Mantegna's algorithm) whose stability index $\beta$ increases linearly from 1.2 to 1.9 during the run, so that jumps are heavy-tailed early and nearly Gaussian late. We compare ALO, LF-ALO, PSO, GWO, WOA and HHO on the 23 classical benchmark functions under an identical budget of 9\,030 function evaluations, with 30 independent runs, Holm-corrected rank-sum tests and a Friedman test. LF-ALO significantly outperforms ALO on 5 of 23 functions, is never significantly worse, reduces the run-to-run standard deviation on 17 of 23 functions, and converges faster on all five functions where it wins. However, under this budget it remains behind the four other baselines: it ranks fifth of six on average (Friedman rank 4.26 versus 4.74 for ALO and 2.61 for HHO), and runs 2.3 times slower than ALO. An ablation indicates that the gain comes from the heavy-tailed steps themselves rather than from the $\beta$ schedule. In a centroid-based clustering application, LF-ALO reaches near-optimal sum of squared errors on Iris (12 variables) but is not competitive with K-means or GWO on Wine (39 variables) or Breast Cancer (60 variables). We release code and raw results.
+\end{abstract}
+
+\noindent\textbf{Keywords:} Ant Lion Optimizer; Lévy flight; metaheuristics; global optimization; data clustering; benchmark comparison
+
+%==============================================================================
+\section{Introduction}
+Many engineering and data-analysis problems reduce to minimizing a function that is non-convex, noisy or non-differentiable. Metaheuristics are widely used for such problems because they need only function values \cite{sorensen2015metaphor}, and the no-free-lunch theorems imply that no single algorithm is best on every problem class \cite{wolpert1997nfl}. A large family of nature-inspired optimizers has therefore been proposed, including particle swarm optimization (PSO) \cite{kennedy1995pso}, the Grey Wolf Optimizer (GWO) \cite{mirjalili2014gwo}, the Whale Optimization Algorithm (WOA) \cite{mirjalili2016woa}, Harris Hawks Optimization (HHO) \cite{heidari2019hho} and the Ant Lion Optimizer (ALO) \cite{mirjalili2015alo}.
+
+ALO models the hunting of antlion larvae. Ants move by random walks inside the trap of a selected antlion and of the best antlion (the elite); the trap shrinks as iterations proceed, which shifts the search from exploration to exploitation. The random walk in the original algorithm uses independent steps of $\pm1$ \cite{mirjalili2015alo}. Such steps have bounded variance, so the walk seldom produces long jumps; we hypothesize that this limits exploration in the early iterations.
+
+A natural remedy is to replace the step distribution by a heavy-tailed one. Lévy flights are a common choice, and several ALO variants already combine Lévy flights, chaotic initialization, opposition-based learning, adaptive parameters or hybridization with other optimizers (Section~\ref{sec:related}). In the material we reviewed, we did not find a controlled study that (i) isolates the step distribution and its schedule from other modifications, and (ii) compares the result with several modern swarm optimizers under an equal evaluation budget with non-parametric statistics. This paper provides such a study.
+
+\paragraph{Research question.} Does replacing the $\pm1$ random walk of ALO by a Lévy-stable walk improve the balance between exploration and exploitation, as measured by accuracy, convergence speed and stability?
+
+\paragraph{Contributions.}
+\begin{enumerate}
+  \item We describe LF-ALO, a one-line modification of ALO's random walk with a scheduled Lévy stability index (Section~\ref{sec:method}); the walk's scale cancels in ALO's normalization, so the variant adds no scale parameter.
+  \item We report an equal-budget comparison with PSO, GWO, WOA and HHO on 23 benchmark functions, using 30 independent runs, Holm-corrected Wilcoxon rank-sum tests and a Friedman test (Section~\ref{sec:results}).
+  \item We run an ablation and a sensitivity analysis showing that the benefit comes from heavy-tailed steps, and that the $\beta$ schedule gave no reliable additional benefit in our data.
+  \item We evaluate the method on centroid-based clustering of three UCI datasets, and report where it fails.
+  \item We release code, seeds and raw results for exact reproduction.
+\end{enumerate}
+
+The remainder of the paper is organized as follows. Section~\ref{sec:related} reviews ALO variants and applications; Section~\ref{sec:method} presents ALO and LF-ALO; Section~\ref{sec:exp} describes the experimental protocol; Section~\ref{sec:results} reports and discusses results; Section~\ref{sec:conc} concludes.
+
+%==============================================================================
+\section{Related Work}\label{sec:related}
+We organize the literature by the kind of modification made to ALO. Table~\ref{tab:related} summarizes the variants.
+
+\paragraph{Improved variants.}
+\emph{Chaotic} variants replace random numbers or initialization by chaotic maps; one example targets real-time electricity capacity-expansion planning \cite{booma2025chaoticalo}. \emph{Opposition-based} variants generate opposite candidate solutions to increase diversity; Dinkar and Deep use a Cauchy distribution for this purpose \cite{dinkar2020oalo}. \emph{Lévy-flight} variants alter the random walk; the work of Rajakumar et al.\ introduces Lévy flights into ALO's random walk and is the closest to ours \cite{rajakumar2025malo}. \emph{Adaptive} variants control parameters during the run; Jabari proposes self-adaptive mechanisms for the inertia weight and the exploration/exploitation balance \cite{jabari2025haalo}.
+
+\paragraph{Hybrid variants.}
+Hybrids combine ALO with other operators: a piecewise logarithmic fitting strategy using a logistic map and a golden-sine jump \cite{li2025plfalo}; a hybrid of ALO and WOA with random opposition-based learning \cite{sastha2026walo}; and a sensitivity-driven modified ALO combining Lévy flight, chaotic initialization and elite memory \cite{rajakumar2026emalo}.
+
+\paragraph{Applications and surveys.}
+ALO and its variants have been applied to tuning a convolutional network for software defect prediction \cite{mahmoud2025defect}, gene selection for leukemia classification in a hybrid with ant colony optimization \cite{santhakumar2025leukemia}, optimizing a moving convolutional mask for texture classification \cite{wang2019texture}, and training multi-layer perceptrons \cite{heidari2020alo}. A comprehensive survey of variants and applications is given by Abualigah et al.\ \cite{abualigah2021survey}.
+
+\begin{table}[t]
+\centering\small
+\caption{ALO variants discussed in this paper, grouped by the modification they make.}\label{tab:related}
+\begin{tabular}{p{2.6cm}p{1.6cm}p{6.2cm}p{3.6cm}}
+\toprule
+Reference & Year & Core idea & Family \\
+\midrule
+Mirjalili \cite{mirjalili2015alo} & 2015 & Original ALO: $\pm1$ random walks in shrinking traps & Base algorithm \\
+Dinkar \& Deep \cite{dinkar2020oalo} & 2020 & Opposition-based learning with Cauchy distribution & Opposition \\
+Booma et al.\ \cite{booma2025chaoticalo} & 2025 & Chaotic ALO for capacity-expansion planning & Chaotic \\
+Rajakumar et al.\ \cite{rajakumar2025malo} & 2025 & Lévy flights in the random walk & Lévy \\
+Jabari \cite{jabari2025haalo} & 2025 & Self-adaptive parameter control & Adaptive \\
+Li et al.\ \cite{li2025plfalo} & 2025 & Logistic-map initialization, golden-sine jump & Hybrid/chaotic \\
+Sastha et al.\ \cite{sastha2026walo} & 2026 & ALO + WOA with random opposition-based learning & Hybrid \\
+Rajakumar et al.\ \cite{rajakumar2026emalo} & 2026 & Lévy flight, chaotic initialization, elite memory & Hybrid \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Research gap.}
+The variants above are typically introduced together with additional components, so the effect of the step distribution alone is hard to read from them. We therefore study one change in isolation, vary its schedule and stability index, and compare under equal evaluation budgets. We do not re-implement the variants of Table~\ref{tab:related}; they are not part of our experimental comparison (Section~\ref{sec:threats}).
+
+%==============================================================================
+\section{Proposed Method}\label{sec:method}
+\subsection{Ant Lion Optimizer}
+ALO maintains $N$ antlions $\antlion_j\in\mathbb{R}^D$ and generates $N$ ants per iteration. Let $t\in\{1,\dots,T\}$ be the iteration index. For each ant and each dimension, the algorithm builds a random walk of $T$ steps,
+\begin{equation}
+\mathbf{X}=\big[0,\ \textstyle\sum_{k=1}^{1}s_k,\ \sum_{k=1}^{2}s_k,\ \dots,\ \sum_{k=1}^{T}s_k\big],\qquad s_k=2\,\mathbb{1}[r_k>0.5]-1,
+\label{eq:walk}
+\end{equation}
+where $r_k\sim U(0,1)$ and $\mathbb{1}[\cdot]$ is the indicator function. The walk is mapped into the trap interval $[c^t,d^t]$ by min--max normalization,
+\begin{equation}
+X^t=\frac{(X^t-a)\,(d^t-c^t)}{b-a}+c^t,
+\label{eq:norm}
+\end{equation}
+where $a=\min\mathbf{X}$ and $b=\max\mathbf{X}$. The interval is centred on the selected antlion and shrinks with iterations,
+\begin{equation}
+c^t=\frac{\mathrm{lb}}{I}\pm\antlion_j^t,\qquad d^t=\frac{\mathrm{ub}}{I}\pm\antlion_j^t,\qquad I=1+10^{w}\,\frac{t}{T},
+\label{eq:shrink}
+\end{equation}
+where $\mathrm{lb},\mathrm{ub}$ are the lower and upper bounds of the search space, the signs are chosen at random, and $w\in\{2,3,4,5,6\}$ grows in steps when $t$ exceeds $0.1T$, $0.5T$, $0.75T$, $0.9T$ and $0.95T$ (with $I=1$ before $0.1T$). Let $R_A^t$ be the walk around an antlion $\antlion_j$ chosen by roulette-wheel selection and $R_E^t$ the walk around the elite $\elite$ (the best antlion found so far). The ant position is
+\begin{equation}
+\ant_i^t=\frac{R_A^t+R_E^t}{2},
+\label{eq:ant}
+\end{equation}
+which is then clipped to $[\mathrm{lb},\mathrm{ub}]$. After evaluating the ants, the $N$ best individuals of the union of antlions and ants become the new antlions; the elite is updated if a better solution appears. Roulette weights are proportional to $1/f$ for $f>0$; for functions that can take negative values we shift fitness by $\min(0,f_{\min})$ so that the weights remain valid, which is identical to the original rule for non-negative fitness.
+
+\subsection{Lévy-flight ALO (LF-ALO)}
+LF-ALO changes only Eq.~\eqref{eq:walk}: the step $s_k$ is drawn from a symmetric Lévy-stable distribution with stability index $\beta\in(0,2]$, generated with Mantegna's algorithm \cite{mantegna1994fast},
+\begin{equation}
+s_k=\frac{u}{|v|^{1/\beta}},\quad u\sim\mathcal{N}(0,\sigma_u^2),\ v\sim\mathcal{N}(0,1),\quad
+\sigma_u=\left[\frac{\Gamma(1+\beta)\sin(\pi\beta/2)}{\Gamma\!\big(\tfrac{1+\beta}{2}\big)\,\beta\,2^{(\beta-1)/2}}\right]^{1/\beta},
+\label{eq:levy}
+\end{equation}
+where $\Gamma(\cdot)$ is the gamma function. Smaller $\beta$ gives heavier tails (more frequent long jumps); $\beta\to2$ approaches a Gaussian step. Since the walk is min--max normalized by Eq.~\eqref{eq:norm}, any constant scale factor on $s_k$ cancels, so no step-size parameter is needed. We let $\beta$ increase linearly over the run,
+\begin{equation}
+\beta_t=\beta_{\mathrm{start}}+(\beta_{\mathrm{end}}-\beta_{\mathrm{start}})\,\frac{t-1}{T-1},\qquad \beta_{\mathrm{start}}=1.2,\ \beta_{\mathrm{end}}=1.9,
+\label{eq:sched}
+\end{equation}
+so that early iterations favour exploration (heavy tails) and late iterations favour exploitation (near-Gaussian steps). The values 1.2 and 1.9 were fixed in advance and were not tuned on the test runs (Section~\ref{sec:threats}). Algorithm~\ref{alg:lfalo} gives the procedure.
+
+\begin{algorithm}[t]
+\caption{LF-ALO}\label{alg:lfalo}
+\begin{algorithmic}[1]
+\Require population size $N$, iterations $T$, bounds $[\mathrm{lb},\mathrm{ub}]$, objective $f$, $\beta_{\mathrm{start}},\beta_{\mathrm{end}}$
+\State Initialize $N$ antlions uniformly in $[\mathrm{lb},\mathrm{ub}]$; evaluate and sort them; $\elite\gets$ best antlion
+\For{$t=1$ \textbf{to} $T$}
+  \State Compute $I$ (Eq.~\ref{eq:shrink}) and $\beta_t$ (Eq.~\ref{eq:sched})
+  \For{each ant $i=1,\dots,N$}
+    \State Select antlion $\antlion_j$ by roulette wheel
+    \State Build Lévy walks (Eqs.~\ref{eq:levy}, \ref{eq:norm}) around $\antlion_j$ and around $\elite$ $\Rightarrow R_A^t,R_E^t$
+    \State $\ant_i^t\gets\mathrm{clip}\big((R_A^t+R_E^t)/2,\mathrm{lb},\mathrm{ub}\big)$
+  \EndFor
+  \State Evaluate ants; keep the $N$ best of antlions $\cup$ ants as antlions
+  \State Update $\elite$ if a better solution was found
+\EndFor
+\State \Return $\elite$ and $f(\elite)$
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Complexity}
+Each iteration builds two walks of length $T$ for each of $N$ ants and $D$ dimensions, so the walk generation costs $O(NDT)$ per iteration and $O(NDT^2)$ per run; function evaluations cost $O(NT)$ calls. The Lévy step needs two normal variates and a power per step instead of one uniform variate, a constant-factor increase that we measure in Section~\ref{sec:results}. The baselines cost $O(NDT)$ per run plus evaluations.
+
+\subsection{Hypotheses}
+We test three hypotheses against the original ALO:
+\textbf{H1} LF-ALO converges faster; \textbf{H2} LF-ALO reaches better final accuracy; \textbf{H3} LF-ALO is more stable across runs (smaller standard deviation).
+
+%==============================================================================
+\section{Experiments}\label{sec:exp}
+\subsection{Benchmarks}
+We use the 23 classical functions of Yao et al.\ \cite{yao1999evolutionary}: seven unimodal (F1--F7), six multimodal with $D=30$ (F8--F13) and ten fixed-dimension multimodal (F14--F23, $D\in\{2,3,4,6\}$). Each implementation was checked against the published global minimum (unit tests in the repository). F7 contains additive noise $U(0,1)$.
+
+\subsection{Algorithms and parameters}
+All algorithms use $N=30$ agents and $T=300$ iterations, i.e.\ $N(T+1)=9\,030$ function evaluations. HHO spends a variable number of evaluations per iteration (progressive-dive phases evaluate two candidates), so it runs until the same budget is exhausted; its mean was 9\,052 evaluations. Convergence curves are indexed by $N$ evaluations so that all methods are compared at equal budget. Parameters are the common defaults: PSO with inertia weight decreasing linearly from 0.9 to 0.4, $c_1=c_2=2$ and velocity limited to $0.2(\mathrm{ub}-\mathrm{lb})$; GWO with $a$ decreasing from 2 to 0; WOA with $b=1$ and $a$ decreasing from 2 to 0; HHO with Lévy exponent 1.5; ALO as described above; LF-ALO with $\beta$ from 1.2 to 1.9. The baseline parameters were not tuned.
+
+\subsection{Protocol and statistics}
+Each algorithm was run 30 times independently on every function; run $r$ of function $i$ and algorithm $j$ uses the seed sequence $(r,i,j)$. We report mean, standard deviation, best and worst final fitness. LF-ALO is compared with every other algorithm by a two-sided Wilcoxon rank-sum test (the runs are independent, so the unpaired test is appropriate) \cite{wilcoxon1945,derrac2011}, with Holm correction \cite{holm1979} over the 23 functions at $\alpha=0.05$; a method \emph{wins} when the corrected $p<0.05$ and its mean is lower. Overall ranking uses the Friedman test \cite{friedman1937} on per-function mean fitness with 23 blocks. Wall-clock time is measured on a single CPU core with NumPy \cite{harris2020numpy}; tests use SciPy \cite{virtanen2020scipy}.
+
+\subsection{Ablation and sensitivity}
+To separate the effect of heavy tails from that of the schedule, we ran three extra variants with 15 independent runs (the same seeds as the first 15 main runs for ALO and LF-ALO) on F1, F5, F10 and F11: Lévy steps with fixed $\beta=1.5$; the reversed schedule $1.9\to1.2$; and, for the sensitivity analysis, fixed $\beta\in\{0.8,1.2,1.8\}$ on F1 and F10. These functions were chosen to cover unimodal and multimodal landscapes; the subset is small and the results should be read as indicative.
+
+\subsection{Clustering application}
+We cast partitional clustering as continuous optimization: a solution is the concatenation of $k$ centroids (dimension $kd$) and the objective is the sum of squared errors (SSE) between points and nearest centroids \cite{jain2010kmeans}. Datasets from the UCI repository \cite{dua2019uci} are Iris ($k=3$, $D=12$, raw features), Wine ($k=3$, $D=39$, z-scored) and Breast Cancer Wisconsin ($k=2$, $D=60$, z-scored). We compare the six metaheuristics with K-means (random initialization, one start per run, from scikit-learn \cite{pedregosa2011sklearn}), using 30 runs, $N=30$, $T=300$, and report the adjusted Rand index (ARI) \cite{hubert1985ari} of the final partition against the class labels as a secondary measure.
+
+%==============================================================================
+\section{Results and Discussion}\label{sec:results}
+\subsection{Benchmark accuracy}
+Table~\ref{tab:main} lists mean and standard deviation of the final fitness. Table~\ref{tab:wtl} counts wins, ties and losses of LF-ALO, and Table~\ref{tab:ranks} gives Friedman ranks (lower is better). The Friedman test rejects equal performance ($\chi^2=22.60$, $p=4.0\times10^{-4}$).
+
+\begin{table}[t]
+\centering\scriptsize
+\caption{Mean (standard deviation) of the best fitness over 30 runs; bold marks the lowest mean. Budget: 9\,030 evaluations.}\label{tab:main}
+\resizebox{\textwidth}{!}{\input{tables/results_table.tex}}
+\end{table}
+
+\begin{table}[t]
+\centering\small
+\begin{minipage}[t]{0.46\textwidth}\centering
+\caption{LF-ALO versus each method over 23 functions (Holm-corrected rank-sum, $\alpha=0.05$).}\label{tab:wtl}
+\input{tables/wtl.tex}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.50\textwidth}\centering
+\caption{Mean Friedman ranks (lower is better).}\label{tab:ranks}
+\resizebox{\textwidth}{!}{\input{tables/ranks.tex}}
+\end{minipage}
+\end{table}
+
+\textbf{LF-ALO versus ALO.} LF-ALO is significantly better on five functions (F1, F5, F6, F7, F10; corrected $p$ between $1.6\times10^{-4}$ and $0.034$) and never significantly worse (5 wins, 18 ties, 0 losses). The gains are large on F1 (mean 31.1 $\to$ 0.473) and F6 (78.5 $\to$ 26.2) and moderate on F5 (4\,390 $\to$ 1\,730), F7 (0.73 $\to$ 0.48) and F10 (9.87 $\to$ 7.06). Small unadjusted differences in the other direction (for example F2, F14, F15, F23) are not significant after correction. H2 is therefore supported relative to ALO, with the caveat that 18 of 23 comparisons are ties.
+
+\textbf{LF-ALO versus the other baselines.} Under the same budget LF-ALO loses significantly to PSO on 14, to GWO on 15, to WOA on 13 and to HHO on 15 of the 23 functions, and wins on only 4--5 functions against each. The ALO family is the slowest to converge here; a likely reason, which we did not test, is that its trap interval shrinks in steps tied to $T$, so a large share of the 300 iterations is spent at wide trap radii. The Friedman ranks place LF-ALO fifth and ALO sixth: HHO 2.61, WOA 2.91, GWO 3.13, PSO 3.35, LF-ALO 4.26 and ALO 4.74. The picture depends on the function type (Table~\ref{tab:ranks}): HHO and WOA dominate the unimodal and $D=30$ multimodal groups (e.g.\ F9 and F11 are solved exactly by both), while on the fixed-dimension group the ranks are close (PSO 2.2, GWO 3.4, LF-ALO 3.5, ALO 3.6, WOA 3.9, HHO 4.4) and no method is uniformly best. For example GWO is far better on F21--F23, where LF-ALO's mean ($-5.24$ on F23) is worse than that of ALO ($-7.14$) though not significantly.
+
+\subsection{Convergence and stability}
+Figure~\ref{fig:conv} shows mean convergence curves. On the five functions where LF-ALO wins, its mean best fitness is below that of ALO at iterations 100 and 200 (for example F1: 741 $\to$ 214 at iteration 100 and 41.7 $\to$ 3.12 at iteration 200; F5: $8.65\times10^4\to3.29\times10^4$ and $5.15\times10^3\to2.05\times10^3$), which supports H1 relative to ALO. The curves of both ALO variants lie well above those of WOA and HHO on these functions, so H1 does not hold against the other baselines. Regarding H3, LF-ALO has a smaller standard deviation than ALO on 17 of 23 functions, with large reductions on F1 (67.9 $\to$ 0.41), F6 (84.1 $\to$ 11.3), F8 (546 $\to$ 51.1) and F13 (242 $\to$ 27.2), but a larger one on F2, F4 and F10 (e.g.\ 3.12 $\to$ 3.51 on F10). H3 is thus partly supported. Box plots are in Fig.~\ref{fig:box}.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/convergence.png}
+\caption{Mean convergence curves over 30 runs (log scale; exact zeros are drawn at $10^{-60}$). Curves are indexed by function evaluations divided by $N$.}\label{fig:conv}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/boxplot.png}
+\caption{Distribution of final fitness over 30 runs for six representative functions.}\label{fig:box}
+\end{figure}
+
+\subsection{Ablation and sensitivity}
+Table~\ref{tab:abl} and Fig.~\ref{fig:abl} compare ALO with three Lévy variants (15 runs). Every Lévy variant improves on ALO on F1, F5 and F11 in mean. The schedule shows no consistent advantage over a fixed $\beta=1.5$: the fixed variant has lower mean on F5 and F10 (on F10 the difference from LF-ALO is significant, $p=0.012$), and the reversed schedule is on par with LF-ALO on F1. Our data therefore support heavy-tailed steps as the source of improvement, and do not support the claim that the particular increasing schedule is beneficial. Table~\ref{tab:beta} shows the sensitivity to a constant $\beta$: on F10 the mean fitness increases monotonically with $\beta$ (3.57 at $\beta=0.8$ to 10.19 at $\beta=1.8$, close to the ALO mean of 9.52), consistent with heavier tails helping on this multimodal function, whereas on F1 the dependence is non-monotonic and noisy (best at $\beta=1.2$). With 15 runs and standard deviations of the same order as the means, these trends are suggestive only.
+
+\begin{table}[t]
+\centering\small
+\caption{Ablation (15 runs): mean, standard deviation and rank-sum $p$-value versus LF-ALO.}\label{tab:abl}
+\input{tables/ablation.tex}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/ablation.png}
+\caption{Ablation on F1, F5, F10 and F11: mean $\pm$ standard deviation over 15 runs.}\label{fig:abl}
+\end{figure}
+
+\begin{table}[t]
+\centering\small
+\caption{Sensitivity to a constant stability index $\beta$ (15 runs).}\label{tab:beta}
+\input{tables/beta.tex}
+\end{table}
+
+\subsection{Computational cost}
+Table~\ref{tab:time} reports wall-clock time for the $D=30$ functions. LF-ALO is 2.3 times slower than ALO (5.07 s versus 2.19 s per run) and two orders of magnitude slower than the baselines (0.03--0.07 s) in our NumPy implementation, in line with the $O(NDT^2)$ walk cost. Since function evaluations here are cheap, this overhead would matter less for expensive objectives, but it is a real cost of the ALO family.
+
+\begin{table}[t]
+\centering\small
+\caption{Mean time per run (D=30 functions, single CPU core) and mean number of function evaluations.}\label{tab:time}
+\input{tables/time.tex}
+\end{table}
+
+\subsection{Clustering}
+Table~\ref{tab:clu} reports the SSE and ARI. On Iris (12 variables) LF-ALO attains a mean SSE of 78.855 with standard deviation 0.003, essentially at the best value found (78.851); it is not significantly different from ALO or PSO after correction, and is significantly better than K-means, GWO, WOA and HHO. On Wine (39 variables) K-means has the lowest mean SSE (1\,300.8) and GWO is better than LF-ALO (1\,403.8 versus 1\,505.6, $p_{\text{Holm}}=0.044$); LF-ALO is not significantly different from ALO or PSO. On Breast Cancer (60 variables) K-means is far better (11\,595.6 versus 16\,223.3), and LF-ALO is significantly worse than ALO as well (15\,129.3, $p_{\text{Holm}}=0.003$), with low ARI (0.074). The advantage of the heavy-tailed walk therefore did not carry to higher dimensions in this application. We note that K-means optimizes the same objective by a dedicated local-search procedure, and that with $T=300$ the ALO family has little time to converge in 39--60 dimensions.
+
+\begin{table}[t]
+\centering\scriptsize
+\caption{Clustering results over 30 runs (SSE: lower is better; ARI: higher is better; bold marks the lowest mean SSE).}\label{tab:clu}
+\resizebox{\textwidth}{!}{\input{tables/clustering.tex}}
+\end{table}
+
+\subsection{Threats to validity and limitations}\label{sec:threats}
+\begin{itemize}
+  \item \textbf{Single budget.} All results use 9\,030 evaluations ($T=300$). The ALO family's shrinking schedule is tied to $T$. In informal checks with three seeds on F1 only, ALO's final error fell by several orders of magnitude when $T$ was raised to 500 and 1000, so a larger budget could change the ranking against the baselines. We did not test this systematically.
+  \item \textbf{Reproduction of the original paper.} We implemented ALO from the equations and public description of the original paper \cite{mirjalili2015alo}, but we did not obtain that paper's result tables and therefore did not verify numerical agreement with them.
+  \item \textbf{Design choices.} $\beta_{\mathrm{start}}=1.2$ and $\beta_{\mathrm{end}}=1.9$ were set before the final experiments. A pilot with four separate seeds on F1, F9 and F10 compared four settings (including the reversed schedule); the schedule was kept and not tuned further. The ablation indicates that the schedule is not what matters.
+  \item \textbf{Scope of comparison.} We compare against PSO, GWO, WOA and HHO with default parameters. We did not include other ALO variants (Table~\ref{tab:related}) or a very recent optimizer, nor constrained engineering design problems; the clustering study is the only application.
+  \item \textbf{Novelty.} Lévy flights in ALO's walk have been proposed before \cite{rajakumar2025malo,rajakumar2026emalo}. Our contribution is the controlled equal-budget study and the scheduled index, not the idea of using Lévy steps.
+  \item \textbf{Small ablation.} Ablation and sensitivity use 15 runs on 2--4 functions.
+  \item \textbf{Implementation effects.} Times depend on the NumPy implementation and the machine.
+\end{itemize}
+
+%==============================================================================
+\section{Conclusion}\label{sec:conc}
+We studied a Lévy-stable random walk with a scheduled stability index for ALO. Compared with ALO, LF-ALO is significantly more accurate on 5 of 23 benchmarks, never significantly worse, faster to converge on those functions, and more stable on 17 of 23 functions, at 2.3 times the run time. Under an equal evaluation budget, however, it remains behind PSO, GWO, WOA and HHO on most functions, and in clustering it helped only on the low-dimensional dataset. The ablation indicates that heavy-tailed steps, not the $\beta$ schedule, explain the improvement. The practical conclusion is that a Lévy walk is a cheap and consistent repair for ALO's slow early search, but it does not by itself make ALO competitive with newer optimizers at small budgets. Future work includes larger budgets, comparison with the existing Lévy- and chaos-based ALO variants, adaptive control of $\beta$, and constrained engineering problems.
+
+\section*{Data and code availability}
+Code, seeds, raw results (all 30 runs per setting) and scripts that regenerate every table and figure are available at \url{https://github.com/MPeymanrad/ALO-research}.
+
+\section*{Declarations}
+Corresponding author: Mohammad Peymanrad (\texttt{peymanradmo@gmail.com}). Funding and conflicts of interest: to be completed by the authors.
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\end{document}
