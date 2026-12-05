@@ -101,12 +101,6 @@ ALO moves ants by random walks around the selected antlion and the elite; the wa
 shrinking trap interval. LF-ALO replaces the ±1 step by a symmetric Lévy-stable step (Mantegna's algorithm) with
 β_t = 1.2 + 0.7·(t−1)/(T−1). The walk's scale cancels in the normalisation, so no step-size parameter is added.
 
-## Citing
-
-Please cite the paper (reference to be added after publication), the software (see `CITATION.cff`) and the original ALO paper:
-S. Mirjalili, "The Ant Lion Optimizer", *Advances in Engineering Software* 83 (2015) 80–98, doi:10.1016/j.advengsoft.2015.01.010.
-See `CITATION.cff` for the software citation.
-
 ## License
 
 MIT (see `LICENSE`). © 2026 Mohammad Peymanrad.
